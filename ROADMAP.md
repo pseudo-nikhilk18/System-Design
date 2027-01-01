@@ -5,7 +5,7 @@ One row is about one session. Hard ones may take two. The order can change.
 `[ ]` not started, `[~]` learned but not solid, `[x]` can explain it without notes
 
 ## Phase 1: Get over the blank page
-- [~] 1. [What happens when you open a website](01-concepts/01-what-happens-when-you-open-a-website.md): DNS, TCP, TLS, HTTP, API, and a tiny C++ server
+- [~] 1. [What happens when you open a website](01-concepts/01-what-happens-when-you-open-a-website.md): DNS, TCP, TLS, HTTP, API, and how a server handles many users
 - [ ] 2. First full design together: URL shortener, using the 5 steps
 - [ ] 3. Scaling basics: load balancer, more servers, stateless services
 - [ ] 4. Redo the URL shortener alone, out loud

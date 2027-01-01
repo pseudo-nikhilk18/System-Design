@@ -236,114 +236,17 @@ About 60% was setup. That is why browsers **cache DNS** and keep connections ope
 
 A server is a loop: **wait, read, look up, reply.**
 
-`server` is the reception desk, and `client` is the private phone line to one person.
-
-```cpp
-// A tiny HTTP server, to see what a server really does.
-//
-// Build:  g++ -std=c++17 tiny_server.cpp -o tiny_server
-// Run:    ./tiny_server            one client at a time
-//         ./tiny_server threads    one thread per client
-// Try:    curl -i http://127.0.0.1:8080/videos/42
-
-#include <algorithm>
-#include <iostream>
-#include <netinet/in.h>
-#include <string>
-#include <sys/socket.h>
-#include <thread>
-#include <unistd.h>
-#include <unordered_map>
-using namespace std;
-
-using Database = unordered_map<string, string>;  // pretend database: id -> title
-
-void handleClient(int client, const Database& db) {
-    // buf (buffer) = empty memory where the OS puts the bytes we receive.
-    char buf[4096];
-
-    // Wait for data and copy it into buf.
-    // n = number of bytes received. 0 = client closed, -1 = error.
-    // Simplified: a real server keeps reading until it has the full request.
-    int n = read(client, buf, sizeof(buf));
-    if (n <= 0) { close(client); return; }
-
-    // Use only the n bytes received. The rest of buf is garbage.
-    string req(buf, n);  // "GET /videos/42 HTTP/1.1..."
-
-    string prefix = "GET /videos/";
-    string status = "404 Not Found";
-    string body = "{\"error\":\"not found\"}";
-
-    if (req.rfind(prefix, 0) == 0) {  // does the request start with the prefix?
-        // The id is the text between the prefix and the next space.
-        size_t end = req.find(' ', prefix.size());
-        string id = req.substr(prefix.size(), end - prefix.size());
-
-        auto it = db.find(id);  // ask the "database"
-        if (it != db.end()) {
-            status = "200 OK";
-            body = "{\"id\":\"" + id + "\",\"title\":\"" + it->second + "\"}";
-        }
-    }
-
-    // Status line, headers, an empty line, then the body.
-    string res = "HTTP/1.1 " + status + "\r\n"
-                 "Content-Type: application/json\r\n"
-                 "Content-Length: " + to_string(body.size()) + "\r\n"
-                 "Connection: close\r\n\r\n" + body;
-
-    write(client, res.c_str(), res.size());  // send the reply
-    close(client);  // hang up. Forget this and the server runs out of sockets
-}
-
-int main(int argc, char** argv) {
-    bool useThreads = argc > 1 && string(argv[1]) == "threads";
-    Database db = {{"42", "Cat video"}};
-
-    // A socket is one end of a network connection. The OS gives us an int for it.
-    // AF_INET = IPv4, SOCK_STREAM = TCP.
-    int server = socket(AF_INET, SOCK_STREAM, 0);
-
-    // Let us restart quickly on the same port.
-    int yes = 1;
-    setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(8080);                    // port 8080
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  // only this computer can connect
-
-    // Attach the socket to the port. "::" avoids a clash with std::bind.
-    if (::bind(server, (sockaddr*)&addr, sizeof(addr)) < 0) {
-        cerr << "Port 8080 is busy\n";
-        return 1;
-    }
-    listen(server, 10);  // about 10 connections may wait in line
-
-    while (true) {
-        // accept() sleeps until a client connects, then returns a NEW socket
-        // for that client only. nullptr = we don't need the client's address.
-        int client = accept(server, nullptr, nullptr);
-        if (client < 0) continue;
-
-        if (useThreads) {
-            // A thread runs alongside the main program.
-            // detach() lets it run alone, so the loop can accept the next client.
-            thread(handleClient, client, cref(db)).detach();
-        } else {
-            handleClient(client, db);  // everyone else waits until this finishes
-        }
-    }
-}
+```
+loop forever:
+    client  = wait for someone to connect
+    request = read what they sent          // "GET /videos/42"
+    video   = database.find(42)
+    if video exists: reply 200 + video
+    else:            reply 404
+    close the connection
 ```
 
-Output:
-
-```
-/videos/42  ->  200 OK         {"id":"42","title":"Cat video"}
-/videos/99  ->  404 Not Found  {"error":"not found"}
-```
+In real work, a framework or library handles the connection part. You write the middle: check the request, get the data, build the reply.
 
 ---
 
@@ -353,7 +256,7 @@ The server above handles **one client at a time**. If each request takes 50 ms:
 
 > 1,000 × 50 ms = **the last person waits 50 seconds**
 
-Its waiting line is also only about 10 long, so many would time out or fail to connect.
+The line of waiting connections also has a limit, so many would time out or fail to connect.
 
 **Tested:** one client connects and stays silent for 4 seconds while another sends a normal request.
 
@@ -362,11 +265,12 @@ Its waiting line is also only about 10 long, so many would time out or fail to c
 | One at a time | **3.48 seconds** |
 | One thread per client | **0.0006 seconds** |
 
-A **thread** is a worker running alongside the main program:
+A **thread** is a worker running alongside the main program. The loop hands each client to a new thread and goes straight back to waiting:
 
-```cpp
-// detach() lets the thread run alone, so the loop can accept the next client
-thread(handleClient, client, cref(db)).detach();
+```
+loop forever:
+    client = wait for someone to connect
+    start a new thread: handle(client)     // don't wait for it to finish
 ```
 
 How the fix grows:
